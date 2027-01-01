@@ -1,4 +1,4 @@
-const VERSION = 'attar-sales-v3';
+const VERSION = 'attar-sales-v4';
 const LIB = 'https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js';
 
 // أول تثبيت: بيحفظ الصفحة والشعار والمكتبة على الموبايل
@@ -25,7 +25,8 @@ self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET') return;
   const url = new URL(e.request.url);
   // المنتجات بتتسحب من التطبيق نفسه، مش من الكاش
-  if (url.hostname === 'api.github.com') return;
+  // المنتجات بتتسحب من التطبيق نفسه مباشرة، مش من الكاش
+  if (url.hostname === 'api.github.com' || url.hostname === 'raw.githubusercontent.com') return;
 
   // فتح الصفحة: الشبكة الأول، ولو مفيش نت يفتح النسخة المحفوظة فورًا
   if (e.request.mode === 'navigate'){

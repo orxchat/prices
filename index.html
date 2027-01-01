@@ -154,7 +154,6 @@ let products = JSON.parse(localStorage.getItem(KEY) || '[]');
 let invoices = JSON.parse(localStorage.getItem(INV_KEY) || '[]');
 // ملف الأسعار من ريبو عام بدون توكن
 const RAW = 'https://raw.githubusercontent.com/orxchat/prices/main/products.json';
-const api = () => `https://api.github.com/repos/${gh.user}/${gh.repo}/contents/${FILE}`;
 const b64dec = s => decodeURIComponent(escape(atob(s.replace(/\n/g, ''))));
 const totalOf = items => items.reduce((s, it) => s + Number(it.price) * Number(it.qty || 1), 0);
 const today = () => new Date().toDateString();
@@ -174,17 +173,22 @@ function setSync(on, text){
 
 /* ===== المزامنة مع GitHub ===== */
 async function sync(){
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 8000);
   try{
-    const r = await fetch(RAW + '?t=' + Date.now(), {cache: 'no-store'});
-    if (r.status === 404){ products = []; setSync(true, 'متصل · لا توجد منتجات بعد'); return; }
-    if (!r.ok) throw new Error(r.status);
+    const r = await fetch(RAW + '?t=' + Date.now(), {cache: 'no-store', signal: ctrl.signal});
+    clearTimeout(timer);
+    if (r.status === 404){ setSync(false, 'الملف مش ظاهر · لازم ريبو prices يكون Public'); return; }
+    if (!r.ok) throw new Error('HTTP ' + r.status);
     products = await r.json();
     localStorage.setItem(KEY, JSON.stringify(products));
     setSync(true, 'متصل · تم التحديث ' + new Date().toLocaleTimeString('ar-EG', {hour: '2-digit', minute: '2-digit'}));
     if (lastCode) showPrice(lastCode);
     doSearch();
   }catch(e){
-    setSync(false, 'لا يوجد اتصال · بيانات محفوظة');
+    clearTimeout(timer);
+    const why = e.name === 'AbortError' ? 'انتهت المهلة' : (e.message || 'خطأ');
+    setSync(false, 'لا يوجد اتصال (' + why + ') · بيانات محفوظة');
   }
 }
 
