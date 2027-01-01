@@ -243,34 +243,40 @@ function clearInvoice(){
   renderInvoice();
 }
 
+let busy = false;
+
 async function toggleScan(){
-  if (scanner){ await stopScan(); return; }
-  unlockAudio();
-  scanner = new Html5Qrcode('reader', {
-    verbose: false,
-    experimentalFeatures: {useBarCodeDetectorIfSupported: true}
-  });
-  const qrbox = {width: 260, height: 110};
-  const cfg = {fps: 15, qrbox};
-  const cam = {facingMode: 'environment', width: {ideal: 1280}, height: {ideal: 720}};
+  if (busy) return;
+  busy = true;
   try{
+    if (scanner){ await stopScan(); return; }
+    unlockAudio();
+    scanner = new Html5Qrcode('reader', {
+      verbose: false,
+      experimentalFeatures: {useBarCodeDetectorIfSupported: true}
+    });
+    const cfg = {fps: 15, qrbox: {width: 260, height: 110}};
+    const cam = {facingMode: 'environment', width: {ideal: 1280}, height: {ideal: 720}};
     try{
-      await scanner.start({...cam, advanced: [{focusMode: 'continuous'}]}, cfg, code => onScan(code));
-    }catch(e){
       await scanner.start(cam, cfg, code => onScan(code));
+    }catch(e){
+      await scanner.start({facingMode: 'environment'}, cfg, code => onScan(code));
     }
     $('scanBtn').textContent = '⏹ إيقاف الكاميرا';
   }catch(e){
+    try{ if (scanner) await scanner.clear(); }catch(_){}
     scanner = null;
     alert('تعذر فتح الكاميرا: ' + (e && e.message ? e.message : e));
+  }finally{
+    busy = false;
   }
 }
 
 async function stopScan(){
-  if (scanner){
-    try{ await scanner.stop(); scanner.clear(); }catch(e){}
-    scanner = null;
-  }
+  if (!scanner) return;
+  try{ await scanner.stop(); }catch(e){}
+  try{ scanner.clear(); }catch(e){}
+  scanner = null;
   $('scanBtn').textContent = '📷 تشغيل الكاميرا';
 }
 
