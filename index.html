@@ -94,7 +94,7 @@ input.cfgin{width:100%;padding:12px 14px;border:1.5px solid #e2dccb;border-radiu
 <header>
   <img src="logo.png" alt="" onerror="this.style.display='none'">
   <h1>عيسى العطار</h1>
-  <p>تطبيق البيع</p>
+  <p>تطبيق البيع · نسخة 5</p>
 </header>
 
 <main>
@@ -148,6 +148,14 @@ input.cfgin{width:100%;padding:12px 14px;border:1.5px solid #e2dccb;border-radiu
 <div id="printArea"></div>
 
 <script>
+window.onerror = (msg, src, line) => {
+  const el = document.getElementById('syncText');
+  if (el) el.textContent = 'خطأ: ' + msg + ' (سطر ' + line + ')';
+};
+window.addEventListener('unhandledrejection', ev => {
+  const el = document.getElementById('syncText');
+  if (el) el.textContent = 'خطأ: ' + (ev.reason && ev.reason.message || ev.reason);
+});
 const KEY = 'attar_products', INV_KEY = 'attar_invoices';
 const FILE = 'products.json', POLL_MS = 15000, STORE = 'عيسى العطار';
 let products = JSON.parse(localStorage.getItem(KEY) || '[]');
@@ -194,6 +202,7 @@ async function sync(){
 
 function startSync(){
   clearInterval(pollTimer);
+  setSync(false, 'جاري الاتصال بالسحابة...');
   sync();
   pollTimer = setInterval(sync, POLL_MS);
 }
