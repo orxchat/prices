@@ -19,8 +19,8 @@ header h1{margin:0;font-size:1.2rem;color:#fff8e1}
 header p{margin:3px 0 0;font-size:.82rem;color:var(--gold2)}
 main{max-width:560px;margin:auto;padding:14px}
 .card{background:var(--card);border-radius:20px;padding:14px;box-shadow:0 8px 24px rgba(15,77,58,.08);margin-bottom:14px}
-.sync{display:flex;align-items:center;gap:8px;font-size:.85rem;color:var(--muted);margin-bottom:10px;justify-content:center}
-.dot{width:10px;height:10px;border-radius:50%;background:#aaa}
+.sync{display:flex;align-items:center;gap:8px;font-size:.85rem;color:var(--muted);margin-bottom:10px;justify-content:center;text-align:center}
+.dot{width:10px;height:10px;border-radius:50%;background:#aaa;flex:none}
 .dot.on{background:var(--ok);box-shadow:0 0 0 4px rgba(46,125,50,.2)}
 .dot.off{background:var(--danger)}
 .dl{display:none;width:100%;border:none;border-radius:14px;padding:12px;margin-bottom:12px;font-family:inherit;font-size:1rem;font-weight:bold;cursor:pointer;background:linear-gradient(135deg,var(--gold),#b8861f);color:#fff;box-shadow:0 6px 18px rgba(212,167,56,.35)}
@@ -74,10 +74,6 @@ button.action{width:100%;border:none;border-radius:14px;padding:12px;font-size:1
 .hist .acts button.del{background:#fbeae8;color:var(--danger)}
 .toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--green2);color:#fff8e1;padding:10px 18px;border-radius:999px;font-size:.9rem;opacity:0;transition:.3s;pointer-events:none;border:1px solid var(--gold);z-index:9;white-space:nowrap}
 .toast.show{opacity:1}
-details.cfg summary{cursor:pointer;color:var(--green);font-weight:bold;text-align:center}
-label{display:block;font-size:.85rem;color:var(--muted);margin:10px 0 4px}
-input.cfgin{width:100%;padding:12px 14px;border:1.5px solid #e2dccb;border-radius:12px;font-size:1rem;background:#fcfbf7;outline:none}
-.btn-main{width:100%;background:linear-gradient(135deg,var(--green),var(--green2));color:#fff8e1;border:none;border-radius:12px;padding:12px;margin-top:12px;font-family:inherit;font-weight:bold;cursor:pointer}
 #printArea{display:none}
 @media print{
   body *{visibility:hidden}
@@ -94,7 +90,7 @@ input.cfgin{width:100%;padding:12px 14px;border:1.5px solid #e2dccb;border-radiu
 <header>
   <img src="logo.png" alt="" onerror="this.style.display='none'">
   <h1>عيسى العطار</h1>
-  <p>تطبيق البيع · نسخة 5</p>
+  <p>تطبيق البيع · نسخة 6</p>
 </header>
 
 <main>
@@ -141,7 +137,6 @@ input.cfgin{width:100%;padding:12px 14px;border:1.5px solid #e2dccb;border-radiu
     <div class="hsum">اليوم: <b id="todaySum">0.00 ج</b> · <span id="todayCount">0</span> فاتورة</div>
     <div id="histList"></div>
   </section>
-
 </main>
 
 <div class="toast" id="toast"></div>
@@ -154,15 +149,23 @@ window.onerror = (msg, src, line) => {
 };
 window.addEventListener('unhandledrejection', ev => {
   const el = document.getElementById('syncText');
-  if (el) el.textContent = 'خطأ: ' + (ev.reason && ev.reason.message || ev.reason);
+  if (el) el.textContent = 'خطأ: ' + ((ev.reason && ev.reason.message) || ev.reason);
 });
+
+/* ===== الثوابت والحالة ===== */
 const KEY = 'attar_products', INV_KEY = 'attar_invoices';
-const FILE = 'products.json', POLL_MS = 15000, STORE = 'عيسى العطار';
+const RAW = 'https://raw.githubusercontent.com/orxchat/prices/main/products.json';
+const POLL_MS = 15000, STORE = 'عيسى العطار';
 let products = JSON.parse(localStorage.getItem(KEY) || '[]');
 let invoices = JSON.parse(localStorage.getItem(INV_KEY) || '[]');
-// ملف الأسعار من ريبو عام بدون توكن
-const RAW = 'https://raw.githubusercontent.com/orxchat/prices/main/products.json';
-const b64dec = s => decodeURIComponent(escape(atob(s.replace(/\n/g, ''))));
+let invoice = [], mode = 'price', scanner = null, pollTimer = null;
+let lastScan = {code: '', t: 0}, lastCode = null, audioCtx = null, busy = false;
+let lumTimer = null, torchOn = false, deferredPrompt = null;
+
+/* ===== أدوات مساعدة ===== */
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = n => Number(n).toFixed(2);
 const totalOf = items => items.reduce((s, it) => s + Number(it.price) * Number(it.qty || 1), 0);
 const today = () => new Date().toDateString();
 
@@ -179,7 +182,7 @@ function setSync(on, text){
   $('syncText').textContent = text;
 }
 
-/* ===== المزامنة مع GitHub ===== */
+/* ===== المزامنة: قراءة الأسعار من الرابط العام ===== */
 async function sync(){
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 8000);
@@ -334,26 +337,18 @@ function renderChange(){
   const paid = parseFloat($('paid').value);
   if (!invoice.length || isNaN(paid)){ $('change').textContent = ''; return; }
   const diff = paid - total;
-  $('change').textContent = diff >= 0
-    ? 'الباقي: ' + fmt(diff) + ' ج'
-    : 'ناقص: ' + fmt(-diff) + ' ج';
+  $('change').textContent = diff >= 0 ? 'الباقي: ' + fmt(diff) + ' ج' : 'ناقص: ' + fmt(-diff) + ' ج';
   $('change').style.color = diff >= 0 ? 'var(--green)' : 'var(--danger)';
 }
 
 function currentInv(){
   const paid = parseFloat($('paid').value);
-  return {
-    id: 0,
-    date: new Date().toLocaleString('ar-EG'),
-    items: invoice.slice(),
-    paid: isNaN(paid) ? 0 : paid
-  };
+  return {id: 0, date: new Date().toLocaleString('ar-EG'), items: invoice.slice(), paid: isNaN(paid) ? 0 : paid};
 }
 
 function saveInvoice(){
   if (!invoice.length) return;
-  const inv = {...currentInv(), id: Date.now(), day: today()};
-  invoices.unshift(inv);
+  invoices.unshift({...currentInv(), id: Date.now(), day: today()});
   localStorage.setItem(INV_KEY, JSON.stringify(invoices));
   invoice = [];
   $('paid').value = '';
@@ -368,14 +363,12 @@ function newInvoice(){
   renderInvoice();
 }
 
-/* ===== نص الفاتورة + واتساب ===== */
+/* ===== واتساب ===== */
 function invoiceText(inv){
   const total = totalOf(inv.items);
   const lines = inv.items.map((it, i) => `${i + 1}. ${it.name} × ${it.qty} = ${fmt(it.price * it.qty)} ج`);
   let t = `*فاتورة - ${STORE}*\n${inv.date}\n\n${lines.join('\n')}\n\n*الإجمالي: ${fmt(total)} ج*`;
-  if (inv.paid){
-    t += `\nالمدفوع: ${fmt(inv.paid)} ج\nالباقي: ${fmt(Math.max(0, inv.paid - total))} ج`;
-  }
+  if (inv.paid) t += `\nالمدفوع: ${fmt(inv.paid)} ج\nالباقي: ${fmt(Math.max(0, inv.paid - total))} ج`;
   return t;
 }
 
@@ -384,11 +377,9 @@ function shareWA(inv){
   window.open('https://wa.me/?text=' + encodeURIComponent(invoiceText(inv)), '_blank');
 }
 
-function shareInv(id){
-  shareWA(invoices.find(x => x.id === id));
-}
+function shareInv(id){ shareWA(invoices.find(x => x.id === id)); }
 
-/* ===== الطباعة (طابعة حرارية 80mm أو طباعة عادية) ===== */
+/* ===== الطباعة ===== */
 function printInv(inv){
   if (!inv || !inv.items.length) return toast('الفاتورة فاضية');
   const total = totalOf(inv.items);
@@ -404,9 +395,7 @@ function printInv(inv){
   window.print();
 }
 
-function printSaved(id){
-  printInv(invoices.find(x => x.id === id));
-}
+function printSaved(id){ printInv(invoices.find(x => x.id === id)); }
 
 /* ===== السجل ===== */
 function renderHistory(){
@@ -433,9 +422,7 @@ function delInv(id){
 }
 
 /* ===== الكاميرا ===== */
-function makeScanner(){
-  return new Html5Qrcode('reader', {verbose: false});
-}
+function makeScanner(){ return new Html5Qrcode('reader', {verbose: false}); }
 
 async function tryStart(cam, cfg){
   const s = makeScanner();
@@ -487,7 +474,6 @@ function setupCamera(){
   }catch(e){}
 }
 
-let busyFlag = false;
 async function toggleScan(){
   if (busy) return;
   busy = true;
@@ -522,7 +508,6 @@ async function stopScan(){
   try{ s.clear(); }catch(e){}
   $('scanBtn').textContent = '📷 تشغيل الكاميرا';
 }
-
 
 /* ===== التنزيل كتطبيق ===== */
 const isStandalone = () =>
