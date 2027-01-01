@@ -1,0 +1,14 @@
+{
+  "name": "عيسى العطار - تطبيق البيع",
+  "short_name": "البيع",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f7f4ec",
+  "theme_color": "#0f4d3a",
+  "lang": "ar",
+  "dir": "rtl",
+  "icons": [
+    {"src": "logo.png", "sizes": "512x512", "type": "image/png", "purpose": "any"}
+  ]
+}
