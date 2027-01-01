@@ -90,7 +90,7 @@ button.action{width:100%;border:none;border-radius:14px;padding:12px;font-size:1
 <header>
   <img src="logo.png" alt="" onerror="this.style.display='none'">
   <h1>عيسى العطار</h1>
-  <p>تطبيق البيع · نسخة 6</p>
+  <p>تطبيق البيع · نسخة 7</p>
 </header>
 
 <main>
@@ -424,10 +424,20 @@ function delInv(id){
 /* ===== الكاميرا ===== */
 function makeScanner(){ return new Html5Qrcode('reader', {verbose: false}); }
 
-async function tryStart(cam, cfg){
+async function startCam(cfg){
   const s = makeScanner();
-  await s.start(cam, cfg, code => onScan(code));
-  return s;
+  try{
+    await s.start({facingMode: 'environment'}, cfg, code => onScan(code));
+    return s;
+  }catch(e){
+    try{ s.clear(); }catch(_){}
+    const cams = await Html5Qrcode.getCameras();
+    if (!cams || !cams.length) throw new Error('ما فيش كاميرا متاحة على الموبايل');
+    const back = cams.find(c => /back|rear|environment|خلف/i.test(c.label)) || cams[cams.length - 1];
+    const s2 = makeScanner();
+    await s2.start(back.id, cfg, code => onScan(code));
+    return s2;
+  }
 }
 
 function onScan(code){
@@ -481,12 +491,7 @@ async function toggleScan(){
     if (scanner){ await stopScan(); return; }
     unlockAudio();
     const cfg = {fps: 15, qrbox: (w, h) => ({width: Math.floor(Math.min(240, w * 0.8)), height: Math.floor(Math.min(100, h * 0.65))})};
-    try{
-      scanner = await tryStart({facingMode: 'environment'}, cfg);
-    }catch(e1){
-      try{ $('reader').innerHTML = ''; }catch(_){}
-      scanner = await tryStart({facingMode: 'environment'}, {fps: 10, qrbox: (w, h) => ({width: Math.floor(Math.min(220, w * 0.75)), height: Math.floor(Math.min(90, h * 0.6))})});
-    }
+    scanner = await startCam(cfg);
     $('scanBtn').textContent = '⏹ إيقاف الكاميرا';
     setTimeout(setupCamera, 600);
   }catch(e){
