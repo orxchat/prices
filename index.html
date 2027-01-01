@@ -102,6 +102,7 @@ let products = JSON.parse(localStorage.getItem(KEY) || '[]');
 let gh = JSON.parse(localStorage.getItem(GH) || '{}');
 let invoice = [], mode = 'price', scanner = null, etag = null, pollTimer = null;
 let lastScan = {code: '', t: 0}, lastCode = null;
+let audioCtx = null;
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt = n => Number(n).toFixed(2);
@@ -120,6 +121,35 @@ function toast(msg){
 function setSync(on, text){
   $('dot').className = 'dot ' + (on ? 'on' : 'off');
   $('syncText').textContent = text;
+}
+
+// يفتح الصوت من أول ضغطة (المتصفحات بتمنع الصوت من غير تفاعل)
+function unlockAudio(){
+  try{
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+  }catch(e){}
+}
+
+// تيت تيت تيت + اهتزاز
+function beep(){
+  try{
+    unlockAudio();
+    [0, 0.16, 0.32].forEach(t => {
+      const o = audioCtx.createOscillator();
+      const g = audioCtx.createGain();
+      o.type = 'sine';
+      o.frequency.value = 1900;
+      o.connect(g);
+      g.connect(audioCtx.destination);
+      const s = audioCtx.currentTime + t;
+      g.gain.setValueAtTime(0.35, s);
+      g.gain.exponentialRampToValueAtTime(0.001, s + 0.11);
+      o.start(s);
+      o.stop(s + 0.12);
+    });
+  }catch(e){}
+  if (navigator.vibrate) navigator.vibrate([80, 60, 80, 60, 80]);
 }
 
 async function sync(){
@@ -179,10 +209,12 @@ function onScan(code){
   const p = products.find(x => x.code === code);
   if (mode === 'price'){
     showPrice(code);
+    if (p) beep();
   } else {
     if (!p){ toast('المنتج غير مسجل: ' + code); return; }
     invoice.push({name: p.name, price: p.price});
     renderInvoice();
+    beep();
     toast('أُضيف: ' + p.name);
   }
 }
@@ -213,13 +245,20 @@ function clearInvoice(){
 
 async function toggleScan(){
   if (scanner){ await stopScan(); return; }
-  scanner = new Html5Qrcode('reader');
+  unlockAudio();
+  scanner = new Html5Qrcode('reader', {
+    verbose: false,
+    experimentalFeatures: {useBarCodeDetectorIfSupported: true}
+  });
+  const qrbox = {width: 260, height: 110};
+  const cfg = {fps: 15, qrbox};
+  const cam = {facingMode: 'environment', width: {ideal: 1280}, height: {ideal: 720}};
   try{
-    await scanner.start(
-      {facingMode: 'environment'},
-      {fps: 10, qrbox: {width: 260, height: 140}},
-      code => onScan(code)
-    );
+    try{
+      await scanner.start({...cam, advanced: [{focusMode: 'continuous'}]}, cfg, code => onScan(code));
+    }catch(e){
+      await scanner.start(cam, cfg, code => onScan(code));
+    }
     $('scanBtn').textContent = '⏹ إيقاف الكاميرا';
   }catch(e){
     scanner = null;
