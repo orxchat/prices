@@ -142,36 +142,18 @@ input.cfgin{width:100%;padding:12px 14px;border:1.5px solid #e2dccb;border-radiu
     <div id="histList"></div>
   </section>
 
-  <section class="card">
-    <details class="cfg">
-      <summary>⚙️ إعدادات المزامنة</summary>
-      <label>اسم المستخدم على GitHub</label>
-      <input class="cfgin" id="ghUser" placeholder="username">
-      <label>اسم الريبو (اللي فيه products.json)</label>
-      <input class="cfgin" id="ghRepo" placeholder="prices">
-      <label>التوكن (Fine-grained، صلاحية Contents: Read-only)</label>
-      <input class="cfgin" id="ghToken" type="password" placeholder="github_pat_...">
-      <button class="btn-main" onclick="saveSettings()">حفظ وتشغيل المزامنة</button>
-    </details>
-  </section>
 </main>
 
 <div class="toast" id="toast"></div>
 <div id="printArea"></div>
 
 <script>
-const KEY = 'attar_products', INV_KEY = 'attar_invoices', GH = 'attar_gh_sales';
-const FILE = 'products.json', POLL_MS = 10000, STORE = 'عيسى العطار';
+const KEY = 'attar_products', INV_KEY = 'attar_invoices';
+const FILE = 'products.json', POLL_MS = 15000, STORE = 'عيسى العطار';
 let products = JSON.parse(localStorage.getItem(KEY) || '[]');
 let invoices = JSON.parse(localStorage.getItem(INV_KEY) || '[]');
-let gh = JSON.parse(localStorage.getItem(GH) || '{}');
-let invoice = [], mode = 'price', scanner = null, etag = null, pollTimer = null;
-let lastScan = {code: '', t: 0}, lastCode = null, audioCtx = null, busy = false;
-let lumTimer = null, torchOn = false, deferredPrompt = null;
-const $ = id => document.getElementById(id);
-const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const fmt = n => Number(n).toFixed(2);
-const configured = () => gh.user && gh.repo && gh.token;
+// ملف الأسعار من ريبو عام بدون توكن
+const RAW = 'https://raw.githubusercontent.com/orxchat/prices/main/products.json';
 const api = () => `https://api.github.com/repos/${gh.user}/${gh.repo}/contents/${FILE}`;
 const b64dec = s => decodeURIComponent(escape(atob(s.replace(/\n/g, ''))));
 const totalOf = items => items.reduce((s, it) => s + Number(it.price) * Number(it.qty || 1), 0);
@@ -192,17 +174,11 @@ function setSync(on, text){
 
 /* ===== المزامنة مع GitHub ===== */
 async function sync(){
-  if (!configured()){ setSync(false, 'افتح الإعدادات واربط المزامنة'); return; }
   try{
-    const headers = {Authorization: 'Bearer ' + gh.token, Accept: 'application/vnd.github+json'};
-    if (etag) headers['If-None-Match'] = etag;
-    const r = await fetch(api(), {headers});
-    if (r.status === 304){ setSync(true, 'متصل · التحديث تلقائي'); return; }
+    const r = await fetch(RAW + '?t=' + Date.now(), {cache: 'no-store'});
     if (r.status === 404){ products = []; setSync(true, 'متصل · لا توجد منتجات بعد'); return; }
     if (!r.ok) throw new Error(r.status);
-    etag = r.headers.get('ETag');
-    const j = await r.json();
-    products = JSON.parse(b64dec(j.content));
+    products = await r.json();
     localStorage.setItem(KEY, JSON.stringify(products));
     setSync(true, 'متصل · تم التحديث ' + new Date().toLocaleTimeString('ar-EG', {hour: '2-digit', minute: '2-digit'}));
     if (lastCode) showPrice(lastCode);
@@ -214,7 +190,6 @@ async function sync(){
 
 function startSync(){
   clearInterval(pollTimer);
-  etag = null;
   sync();
   pollTimer = setInterval(sync, POLL_MS);
 }
@@ -535,13 +510,6 @@ async function stopScan(){
   $('scanBtn').textContent = '📷 تشغيل الكاميرا';
 }
 
-/* ===== الإعدادات ===== */
-function saveSettings(){
-  gh = {user: $('ghUser').value.trim(), repo: $('ghRepo').value.trim(), token: $('ghToken').value.trim()};
-  localStorage.setItem(GH, JSON.stringify(gh));
-  startSync();
-  toast('تم حفظ الإعدادات');
-}
 
 /* ===== التنزيل كتطبيق ===== */
 const isStandalone = () =>
@@ -575,9 +543,6 @@ async function installApp(){
 }
 
 /* ===== التشغيل ===== */
-$('ghUser').value = gh.user || '';
-$('ghRepo').value = gh.repo || '';
-$('ghToken').value = gh.token || '';
 renderInvoice();
 setMode('price');
 startSync();
